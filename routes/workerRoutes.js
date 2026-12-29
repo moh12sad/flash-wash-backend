@@ -19,6 +19,9 @@ workerRouter
 // =========================
 
 workerRouter.use(protect);
+const branches = require('../controllers/branchController');
+workerRouter.post('/:id/transfer', restrictTo('admin'), branches.transfer);
+workerRouter.get('/:id/earnings', restrictTo('admin'), branches.earnings);
 
 
 // =========================

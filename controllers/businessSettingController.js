@@ -1,3 +1,4 @@
+const { insert } = require('../utils/branchScope');
 const BusinessSetting = require('../models/BusinessSetting');
 const catchAsync = require('../utils/catchAsync');
 const appError = require('../utils/appError');
@@ -15,12 +16,13 @@ exports.getBusinessSettings = catchAsync(async (req, res, next) => {
     let settings = await BusinessSetting.findOne();
 
     if (!settings) {
-        settings = await BusinessSetting.create({});
+        settings = await insert(BusinessSetting, {});
     }
 
     res.status(200).json({
         status: 'success',
         data: {
+            acceptingOrders: req.branch?.isActive !== false,
             settings,
         },
     });
@@ -45,7 +47,7 @@ exports.updateBusinessSettings = catchAsync(async (req, res, next) => {
     let settings = await BusinessSetting.findOne();
 
     if (!settings) {
-        settings = await BusinessSetting.create({});
+        settings = await insert(BusinessSetting, {});
     }
 
     if (workerCommission !== undefined) {
@@ -194,7 +196,7 @@ exports.updateBusinessLogo = catchAsync(async (req, res, next) => {
     let settings = await BusinessSetting.findOne();
 
     if (!settings) {
-        settings = await BusinessSetting.create({});
+        settings = await insert(BusinessSetting, {});
     }
 
     // Upload first so the old logo remains available if upload fails.

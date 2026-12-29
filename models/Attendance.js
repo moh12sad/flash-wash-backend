@@ -43,6 +43,9 @@ const attendanceSchema = new mongoose.Schema(
     }
 );
 
+require('../utils/branchScope').scoped(attendanceSchema);
+attendanceSchema.index({ branchId: 1, worker: 1, date: 1 });
+
 const Attendance = mongoose.model('Attendance', attendanceSchema);
 
 module.exports = Attendance;

@@ -21,6 +21,12 @@ const helperRouter = require('./routes/helperRoutes');
 app.use(cors());
 app.use('/api/v1/whatsapp', require('./routes/whatsappRoutes'));
 app.use(express.json());
+app.use('/api/v1', require('./middleware/operationalBranch'));
+app.get('/api/v1/booking', (req, res) => {
+    const { name, isActive } = req.branch;
+    res.json({ data: { name, isActive } });
+});
+app.use('/api/v1/branches', require('./routes/branchRoutes'));
 
 
 app.use('/api/v1/Orders', washOrderRouter)

@@ -8,7 +8,8 @@ const PORT = process.env.PORT || 4000
 const DB = process.env.DB
 
 mongoose.connect(DB)
-    .then(() => {
+    .then(async () => {
+        await require('./models/Branch').assertReady();
         console.log('DB connection successfully')
 
         if (process.env.WHATSAPP_SCHEDULER_ENABLED === 'true') {
@@ -20,6 +21,6 @@ mongoose.connect(DB)
         })
     })
     .catch(err => {
-        console.log('Database connection failed:', err)
+        console.log('Database startup failed:', err)
         process.exit(1)
     })

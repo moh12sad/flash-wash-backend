@@ -2,12 +2,13 @@ const mongoose = require('mongoose');
 const Conversation = require('../models/WhatsAppConversation');
 const Message = require('../models/WhatsAppMessage');
 const DAY = 86400000;
-const normalize = value => String(value || '').replace(/\D/g, '').replace(/^00/, '').replace(/^01/, '201');
+const { normalize } = require('../utils/customerPhone');
+const Order = require('../models/WashOrder');
 const stages = ['sending', 'accepted', 'sent', 'failed', 'delivered', 'read'];
 
 // Update the preview and unread count in the same transaction as the message.
 async function saveMessage(fields, name) {
-    const { phone, at, metaId, direction, text } = fields;
+    const { phone, at, metaId, direction, text, branchId = null } = fields;
     const incoming = direction === 'in';
     for (let attempt = 0; ; attempt++) {
         try {
@@ -17,8 +18,8 @@ async function saveMessage(fields, name) {
                 const message = prior || new Message();
                 message.set({ ...fields, status: prior?.status || fields.status, expires: undefined });
                 await message.save({ session });
-                const chat = await Conversation.findOne({ phone }).session(session) ||
-                    new Conversation({ phone });
+                const chat = await Conversation.findOne({ phone, branchId }).session(session) ||
+                    new Conversation({ phone, branchId });
                 if (!chat.lastAt || at >= chat.lastAt) {
                     chat.lastAt = at;
                     chat.lastMessage = text;
@@ -52,6 +53,50 @@ async function statusUpdate({ id, status }) {
     await Message.updateOne({ metaId: id, status: { $in: stages.slice(0, rank) } }, { status });
 }
 
+async function ownership(phone, context) {
+    if (context) {
+        if (typeof context.id !== 'string') return {};
+        const parent = await Message.findOne({ phone, metaId: context.id, direction: 'out' }).lean();
+        if (!parent?.branchId) return {};
+        return { branchId: parent.branchId, orderId: parent.orderId };
+    }
+    // Check the entire order history, never just the latest order or latest chat.
+    const branches = await Order.distinct('branchId', { customerKey: phone });
+    if (branches.length !== 1 || !branches[0]) return {};
+    const branchId = branches[0];
+    if (await Conversation.exists({ phone, branchId: { $nin: [null, branchId] } })) return {};
+    return { branchId };
+}
+
+async function assign(chatId, branchId, staffId) {
+    return Conversation.db.transaction(async session => {
+        const source = await Conversation.findOne({ _id: chatId, branchId: null }).session(session);
+        if (!source) return false;
+        await require('../utils/branchScope').lockBranch(branchId, session);
+        const { phone } = source;
+        const target = await Conversation.findOne({ phone, branchId }).session(session);
+        if (!target) {
+            source.branchId = branchId;
+            await source.save({ session });
+        } else {
+            if (source.lastAt >= target.lastAt) {
+                target.lastAt = source.lastAt;
+                target.lastMessage = source.lastMessage;
+            }
+            if (!target.lastIncoming || source.lastIncoming >= target.lastIncoming) {
+                target.lastIncoming = source.lastIncoming;
+                target.name = source.name || target.name;
+            }
+            target.unread += source.unread;
+            await target.save({ session });
+            await source.deleteOne({ session });
+        }
+        await Message.updateMany({ phone, branchId: null },
+            { $set: { branchId, assignedBy: staffId } }, { session });
+        return true;
+    });
+}
+
 async function ingest(payload) {
     for (const entry of payload.entry || []) {
         for (const { value } of entry.changes || []) {
@@ -64,6 +109,7 @@ async function ingest(payload) {
                 if (!phone || !item.id || !Number.isFinite(+at)) continue;
                 const contact = value.contacts?.find(c => normalize(c.wa_id) === phone);
                 await saveMessage({
+                    ...await ownership(phone, item.context),
                     phone, at, metaId: item.id, direction: 'in', status: 'received',
                     type: item.type, text: item.text?.body || 'رسالة غير مدعومة',
                 }, contact?.profile?.name);
@@ -71,4 +117,4 @@ async function ingest(payload) {
         }
     }
 }
-module.exports = { ingest, saveMessage, normalize, DAY };
+module.exports = { assign, ingest, saveMessage, normalize, DAY };

@@ -1,3 +1,4 @@
+const { insert } = require('../utils/branchScope');
 const Package = require('../models/Package');
 const catchAsync = require('../utils/catchAsync');
 const appError = require('../utils/appError');
@@ -6,6 +7,12 @@ const {
     uploadPackageImage,
     deleteCloudinaryImage,
 } = require('../utils/cloudinary');
+
+function packageFields(body) {
+    const keys = ['name', 'type', 'price', 'cost', 'duration', 'description', 'isActive',
+        'workerCommission', 'cafeCommission'];
+    return Object.fromEntries(keys.filter(key => Object.hasOwn(body, key)).map(key => [key, body[key]]));
+}
 
 function normalizeCommissions(data) {
     for (const field of ['workerCommission', 'cafeCommission']) {
@@ -28,7 +35,7 @@ function normalizeCommissions(data) {
 // =========================
 
 exports.createPackage = catchAsync(async (req, res, next) => {
-    const packagePayload = { ...req.body };
+    const packagePayload = packageFields(req.body);
 
     normalizeCommissions(packagePayload);
 
@@ -42,7 +49,7 @@ exports.createPackage = catchAsync(async (req, res, next) => {
         };
     }
 
-    const packageData = await Package.create(packagePayload);
+    const packageData = await insert(Package, packagePayload);
 
     res.status(201).json({
         status: 'success',
@@ -75,7 +82,7 @@ exports.getAllPackages = catchAsync(async (req, res, next) => {
 exports.updatePackage = catchAsync(async (req, res, next) => {
     // Prevent changing the image through this endpoint.
     // Use the dedicated image endpoint instead.
-    const { image, ...updateData } = req.body;
+    const updateData = packageFields(req.body);
 
     normalizeCommissions(updateData);
 

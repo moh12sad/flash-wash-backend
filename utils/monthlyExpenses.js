@@ -1,19 +1,20 @@
 const mongoose = require('mongoose');
+const { scoped } = require('./branchScope');
 const Expense = require('../models/Expense');
 const AppError = require('./appError');
 
 // The source expense ID is the rule's unique primary key.
-const Rule = mongoose.model('MonthlyExpense', new mongoose.Schema({
+const Rule = mongoose.model('MonthlyExpense', scoped(new mongoose.Schema({
     _id: mongoose.Schema.Types.ObjectId,
     title: String, category: String, amount: Number, description: String,
     cancelledAt: Date,
     day: Number, first: String, next: String, paused: Boolean,
-}, { timestamps: true }));
+}, { timestamps: true })));
 
 // Preserve the unique month key after the financial record is removed.
-const DeletedOccurrence = mongoose.model('DeletedOccurrence', new mongoose.Schema({
+const DeletedOccurrence = mongoose.model('DeletedOccurrence', scoped(new mongoose.Schema({
     _id: String,
-}));
+})));
 
 async function deleteExpense(id, stopRule) {
     if (stopRule === undefined) {
@@ -39,7 +40,7 @@ async function deleteExpense(id, stopRule) {
                 throw new AppError('Schedule already stopped or missing. Refresh expenses.', 409);
         }
         if (expense.occurrence)
-            await new DeletedOccurrence({ _id: expense.occurrence }).save({ session });
+            await new DeletedOccurrence({ _id: expense.occurrence, branchId: expense.branchId }).save({ session });
     });
 }
 
@@ -64,7 +65,7 @@ function fromSource(source, { day, first }) {
         || scheduled(first, day) !== first || first <= today(source.date))
         throw new AppError('Choose the selected day (or month end) after the original expense.', 400);
     const { _id, title, category, amount, description } = source;
-    return { _id, title, category, amount, description, day, first, next: first, paused: false };
+    return { branchId: source.branchId, _id, title, category, amount, description, day, first, next: first, paused: false };
 }
 
 async function enable(source, options, session) {
@@ -120,7 +121,7 @@ async function processRule(id, body) {
             const occurrence = id + '/' + next.slice(0, 7);
             if (!await DeletedOccurrence.exists({ _id: occurrence }).session(session)) {
                 await new Expense({
-                    title, category, amount, description, date: next, occurrence,
+                    branchId: rule.branchId, title, category, amount, description, date: next, occurrence,
                 }).save({ session });
             }
             return false;

@@ -18,6 +18,9 @@ const helperSchema = new mongoose.Schema(
     }
 );
 
+require('../utils/branchScope').scoped(helperSchema);
+helperSchema.index({ branchId: 1, isActive: 1 });
+
 const Helper = mongoose.model('Helper', helperSchema);
 
 module.exports = Helper;

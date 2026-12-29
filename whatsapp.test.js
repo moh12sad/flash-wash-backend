@@ -44,10 +44,20 @@ test('isolated WhatsApp inbox', { timeout: 90000 }, async t => {
     await Promise.all(Object.values(mongoose.models).map(model => model.init()));
     Object.assign(process.env, { WHATSAPP_VERIFY_TOKEN: 'verify', WHATSAPP_APP_SECRET: 'test',
         WHATSAPP_PHONE_NUMBER_ID: '123', JWT_SECRET: 'test', WHATSAPP_ACCESS_TOKEN: 'mock' });
+    const Branch = require('./models/Branch');
+    const Admin = require('./models/Admin');
+    const main = await Branch.create({ name: 'Main', slug: 'main', isMain: true });
+    const east = await Branch.create({ name: 'East', slug: 'east' });
+    const ids = {};
+    for (const role of ['admin', 'operational_manager']) {
+        ids[role] = (await Admin.collection.insertOne({ username: role, role })).insertedId;
+    }
+    const orders = mongoose.connection.collection('washorders');
+    await orders.insertOne({ branchId: main._id, customerKey: '201000000000' });
     const local = fetch;
     const request = (url, options) => local('http://127.0.0.1:' + server.address().port + url, options);
-    const api = (url, role = 'admin', data) => request('/conversations' + url, {
-        headers: { authorization: 'Bearer ' + jwt.sign({ role, id: 'staff' }, 'test'), 'content-type': 'application/json' },
+    const api = (url, role = 'admin', data, extra = {}) => request('/conversations' + url, {
+        headers: { ...extra, authorization: 'Bearer ' + jwt.sign({ role, id: ids[role] || 'staff' }, 'test'), 'content-type': 'application/json' },
         method: data ? 'POST' : 'GET', body: JSON.stringify(data),
     });
     const event = value => ({ entry: [{ changes: [{ value: { metadata: { phone_number_id: '123' }, ...value } }] }] });
@@ -120,7 +130,7 @@ test('isolated WhatsApp inbox', { timeout: 90000 }, async t => {
     await t.test('scheduled template, rating link and failed delivery webhook', async () => {
         const cron = require('node-cron');
         const Order = require('./models/WashOrder');
-        const order = { _id: 'example', phone: '01000000000', package: { name: 'wash' },
+        const order = { _id: new mongoose.Types.ObjectId(), branchId: east._id, phone: '01000000000', package: { name: 'wash' },
             populate: async () => {}, save: async () => {} };
         let tick;
         t.mock.method(cron, 'schedule', (_, fn) => { tick = fn; });
@@ -137,12 +147,45 @@ test('isolated WhatsApp inbox', { timeout: 90000 }, async t => {
         assert.equal(template.name, 'flash_wash_completed_detailsflash_wash_completed_details');
         assert.equal(template.language.code, 'ar');
         assert.equal(template.components[0].parameters.length, 3);
-        assert.equal(template.components[0].parameters[2].text, 'https://example.invalid/rating/example');
+        assert.equal(template.components[0].parameters[2].text, 'https://example.invalid/rating/' + order._id);
         assert.equal(order.whatsappNotificationStatus, 'sent');
         await ingest(event({ statuses: [{ id: 'auto', status: 'failed' }] }));
         const auto = await Message.findOne({ metaId: 'auto' });
         assert.equal(auto.phone, chat.phone);
         assert.equal(auto.status, 'failed');
         assert.equal(auto.type, 'template');
+        assert.ok(auto.branchId.equals(east._id));
+        assert.ok(auto.orderId.equals(order._id));
+    });
+    await t.test('verified replies, same-phone isolation, ambiguity and manual assignment', async () => {
+        const other = { 'X-Branch-Id': east.id };
+        const queue = { 'X-Inbox': 'unassigned' };
+        const read = async (path, extra) => (await api(path, 'admin', undefined, extra)).json();
+        await orders.insertOne({ branchId: east._id, customerKey: chat.phone });
+        const incoming = (id, context, phone = chat.phone) => ingest(event({ messages: [{
+            id, context, from: phone, type: 'text', text: { body: id }, timestamp: Math.floor(Date.now()/1000),
+        }] }));
+        await incoming('verified', { id: 'auto' });
+        await incoming('ambiguous');
+        await incoming('unknown', { id: 'unknown-parent' });
+        await incoming('wrong-phone', { id: 'auto' }, '201111111111');
+        const [eastChat] = await read('', other);
+        assert.equal(eastChat.unread, 1);
+        assert.equal((await api('/' + eastChat._id + '/messages')).status, 404);
+        const pending = await read('', queue);
+        assert.equal(pending.length, 2);
+        const unassigned = pending.find(row => row.phone === chat.phone);
+        assert.equal(unassigned.unread, 2);
+        const action = '/' + unassigned._id + '/assign';
+        assert.equal((await api(action, 'worker', { branchId: east.id }, queue)).status, 403);
+        assert.equal((await api(action, 'operational_manager', { branchId: east.id }, queue)).status, 204);
+        assert.equal((await api(action, 'admin', { branchId: main.id }, queue)).status, 404);
+        await incoming('ambiguous');
+        const merged = await read('/' + eastChat._id + '/messages', other);
+        assert.equal(merged.chat.unread, 3);
+        assert.equal(merged.messages.length, 4);
+        assert.ok(merged.messages.every(m => m.branchId === east.id));
+        assert.equal((await read('', queue)).length, 1);
+        assert.equal((await read(url, {})).messages.some(m => m.metaId === 'verified'), false);
     });
 });

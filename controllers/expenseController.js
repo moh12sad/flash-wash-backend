@@ -1,3 +1,4 @@
+const { insert, current, lockBranch } = require('../utils/branchScope');
 const monthly = require('../utils/monthlyExpenses');
 const Expense = require('../models/Expense');
 const catchAsync = require('../utils/catchAsync');
@@ -19,11 +20,12 @@ exports.createExpense = catchAsync(async (req, res, next) => {
     };
     const expense = req.body.recurrence !== undefined
         ? await Expense.db.transaction(async session => {
+            if (current()) await lockBranch(current().branchId, session);
             const source = await new Expense(fields).save({ session });
             await monthly.enable(source, req.body.recurrence || {}, session);
             return source;
         })
-        : await Expense.create(fields);
+        : await insert(Expense, fields);
 
     res.status(201).json({
         status: 'success',

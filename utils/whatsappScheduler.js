@@ -65,10 +65,12 @@ const startWhatsAppScheduler = () => {
                     await claimedOrder.populate([
                         {
                             path: 'package',
+                            match: { branchId: claimedOrder.branchId },
                             select: 'name description',
                         },
                         {
                             path: 'addOns',
+                            match: { branchId: claimedOrder.branchId },
                             select: 'name description',
                         },
                     ]);
@@ -140,6 +142,7 @@ const startWhatsAppScheduler = () => {
                     await claimedOrder.save();
                     try {
                         await saveMessage({
+                            branchId: claimedOrder.branchId, orderId: claimedOrder._id,
                             metaId: result.messages[0].id, phone: result.recipientPhone,
                             at: claimedOrder.whatsappSentAt, type: 'template', direction: 'out',
                             status: 'accepted',

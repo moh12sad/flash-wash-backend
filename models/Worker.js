@@ -3,6 +3,8 @@ const bcrypt = require('bcryptjs');
 
 const workerSchema = new mongoose.Schema(
     {
+        transitionRevision: { type: Number, select: false },
+        formerBranchIds: { type: [mongoose.Schema.Types.ObjectId], select: false, default: undefined },
         name: {
             type: String,
             required: [true, 'Worker name is required'],
@@ -54,6 +56,9 @@ workerSchema.methods.correctPassword = async function (
         workerPassword
     );
 };
+
+require('../utils/branchScope').scoped(workerSchema);
+workerSchema.index({ branchId: 1, isActive: 1 });
 
 const Worker = mongoose.model('Worker', workerSchema);
 

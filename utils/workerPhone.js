@@ -34,4 +34,9 @@ async function lookupPhone(value, { login = false, exclude } = {}) {
     return match ? Worker.findOne({ _id: match._id, phone: match.phone }).select('+password +sessionVersion') : null;
 }
 
-module.exports = { normalizePhone, lookupPhone };
+// Login and canonical phone uniqueness are company-wide. No other worker
+// fields are returned by a uniqueness check.
+module.exports = {
+    normalizePhone,
+    lookupPhone: (...args) => require('./branchScope').storage.exit(() => lookupPhone(...args)),
+};

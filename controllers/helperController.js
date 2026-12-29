@@ -1,3 +1,4 @@
+const { insert } = require('../utils/branchScope');
 const Helper = require('../models/Helper');
 const WashOrder = require('../models/WashOrder');
 const catchAsync = require('../utils/catchAsync');
@@ -86,7 +87,7 @@ exports.createHelper = catchAsync(async (req, res, next) => {
         return next(new appError('Helper name is required', 400));
     }
 
-    const helper = await Helper.create({
+    const helper = await insert(Helper, {
         name: name.trim(),
     });
 

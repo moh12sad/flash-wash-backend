@@ -1,3 +1,4 @@
+const { insert } = require('../utils/branchScope');
 const PaymentSetting = require('../models/PaymentSetting');
 const catchAsync = require('../utils/catchAsync');
 const appError = require('../utils/appError');
@@ -28,7 +29,7 @@ exports.createPaymentSetting = catchAsync(async (req, res, next) => {
         );
     }
 
-    const paymentSetting = await PaymentSetting.create({
+    const paymentSetting = await insert(PaymentSetting, {
         vodafoneCashNumber,
         instapayAccount,
     });

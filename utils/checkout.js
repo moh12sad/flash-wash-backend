@@ -32,9 +32,10 @@ async function replayOrder(Model, identity) {
         .catch(error => { ready = undefined; throw error; });
     await ready;
     const match = await Model.collection.findOne({ checkoutHash: identity.checkoutHash },
-        { projection: { checkoutProof: 1 } });
+        { projection: { checkoutProof: 1, branchId: 1 } });
     if (!match) return null;
-    if (match.checkoutProof !== identity.checkoutProof) {
+    const scope = require('./branchScope').current();
+    if ((scope && !scope.branchId.equals(match.branchId)) || match.checkoutProof !== identity.checkoutProof) {
         throw new AppError('Checkout conflict', 409);
     }
     return Model.findById(match._id);

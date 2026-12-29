@@ -1,8 +1,9 @@
 const WashOrder = require('../models/WashOrder');
-const catchAsync = require('../utils/catchAsync');
+const { report } = require('../utils/report');
 
-exports.getQualityStats = catchAsync(async (req, res, next) => {
-    const { period = 'all', from, to } = req.query;
+exports.getQualityStats = report('quality');
+exports.calculate = async (filters) => {
+    const { period = 'all', from, to } = filters;
 
     const now = new Date();
 
@@ -71,13 +72,6 @@ exports.getQualityStats = catchAsync(async (req, res, next) => {
     }
 
     if (period === 'custom') {
-        if (!from || !to) {
-            return res.status(400).json({
-                status: 'fail',
-                message:
-                    'Both from and to dates are required for custom period',
-            });
-        }
 
         startDate = new Date(`${from}T00:00:00`);
 
@@ -316,30 +310,26 @@ exports.getQualityStats = catchAsync(async (req, res, next) => {
     // RESPONSE
     // =========================
 
-    res.status(200).json({
-        status: 'success',
+    return {
+        period,
 
-        data: {
-            period,
+        from: startDate,
+        to: endDate,
 
-            from: startDate,
-            to: endDate,
+        csiScore,
 
-            csiScore,
+        averageRating,
 
-            averageRating,
+        ratedOrders:
+            ratedOrdersCount,
 
-            ratedOrders:
-                ratedOrdersCount,
+        ratingDistribution:
+            formattedRatingDistribution,
 
-            ratingDistribution:
-                formattedRatingDistribution,
+        customerSentiment,
 
-            customerSentiment,
+        workerQuality,
 
-            workerQuality,
-
-            recentFeedback,
-        },
-    });
-});
+        recentFeedback,
+    };
+};

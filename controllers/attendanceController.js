@@ -1,3 +1,4 @@
+const { insert } = require('../utils/branchScope');
 const Attendance = require('../models/Attendance');
 const workerTransition = require('../utils/workerTransition');
 const WashOrder = require('../models/WashOrder');
@@ -205,7 +206,7 @@ exports.checkIn = catchAsync(async (req, res, next) => {
     validateAttendanceLocation(latitude, longitude, businessSettings);
     */
 
-    const attendance = await Attendance.create({
+    const attendance = await workerTransition(workerId, () => insert(Attendance, {
         worker: workerId,
         date: new Date(),
 
@@ -213,7 +214,7 @@ exports.checkIn = catchAsync(async (req, res, next) => {
             time: new Date(),
             // latitude: Number(latitude), longitude: Number(longitude),
         },
-    });
+    }));
 
     res.status(201).json({
         status: 'success',
@@ -338,7 +339,7 @@ exports.getAdminTodayAttendance = catchAsync(
                 $lte: endOfDay,
             },
         })
-            .populate('worker', 'name phone')
+            .populate({ path: 'worker', select: 'name phone', options: { historicalWorker: true } })
             .sort({ 'checkIn.time': 1 });
 
         res.status(200).json({
@@ -455,7 +456,7 @@ exports.getAdminMonthlyAttendance = catchAsync(
                 $lt: endDate,
             },
         })
-            .populate('worker', 'name phone')
+            .populate({ path: 'worker', select: 'name phone', options: { historicalWorker: true } })
             .sort({
                 date: 1,
                 'checkIn.time': 1,
@@ -482,6 +483,14 @@ exports.getAdminMonthlyAttendance = catchAsync(
         // Build Monthly Summary
         // =========================
 
+        // Include transferred workers only in months with actual local history.
+        const known = new Set(workers.map(worker => String(worker._id)));
+        for (const { worker } of [...attendance, ...completedOrders]) {
+            if (worker?._id && !known.has(String(worker._id))) {
+                known.add(String(worker._id));
+                workers.push(worker);
+            }
+        }
         const monthlySummary = workers.map(
             (worker) => {
                 const workerAttendance =

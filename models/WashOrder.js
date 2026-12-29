@@ -10,6 +10,7 @@ const washOrderSchema = new mongoose.Schema(
             trim: true,
         },
 
+        customerKey: { type: String, select: false, immutable: true, transform: () => undefined },
         phone: {
             type: String,
             required: true,
@@ -208,6 +209,7 @@ washOrderSchema.pre(/^find/, function () {
     });
     this.populate({
         path: "worker",
+        options: { historicalWorker: true },
         select: "name phone"
     });
     this.populate({
@@ -215,6 +217,16 @@ washOrderSchema.pre(/^find/, function () {
         select: "name"
     });
 })
+
+const { active, normalize } = require('../utils/customerPhone');
+washOrderSchema.pre('validate', function () {
+    if (this.isNew) this.customerKey = normalize(this.phone) || undefined;
+});
+washOrderSchema.index({ customerKey: 1 }, {
+    name: 'unique_active_customer', unique: true,
+    partialFilterExpression: { customerKey: { $type: 'string' }, status: { $in: active } },
+});
+washOrderSchema.index({ customerKey: 1, branchId: 1 });
 
 washOrderSchema.index({ checkoutHash: 1 }, indexOptions);
 
@@ -262,6 +274,9 @@ washOrderSchema.methods.recordPayment = async function (conditions) {
         throw error;
     }
 };
+
+require('../utils/branchScope').scoped(washOrderSchema);
+washOrderSchema.index({ branchId: 1, status: 1, paidAt: 1 });
 
 const WashOrder = mongoose.model('WashOrder', washOrderSchema);
 

@@ -5,7 +5,6 @@ const packageSchema = new mongoose.Schema(
         name: {
             type: String,
             required: [true, 'Package name is required'],
-            unique: [true, 'Package name must be unique'],
             trim: true,
         },
 
@@ -61,6 +60,9 @@ const packageSchema = new mongoose.Schema(
         timestamps: true,
     }
 );
+
+require('../utils/branchScope').scoped(packageSchema);
+packageSchema.index({ branchId: 1, name: 1 }, { unique: true, partialFilterExpression: { branchId: { $type: 'objectId' } } });
 
 const Package = mongoose.model('Package', packageSchema);
 

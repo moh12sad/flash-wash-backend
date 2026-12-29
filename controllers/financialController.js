@@ -1,11 +1,12 @@
 const WashOrder = require('../models/WashOrder');
 const Expense = require('../models/Expense');
-const catchAsync = require('../utils/catchAsync');
+const { report } = require('../utils/report');
 
 
-exports.getFinancialStats = catchAsync(async (req, res, next) => {
+exports.getFinancialStats = report('financial');
+exports.calculate = async (filters) => {
 
-    const { period = 'all', from, to } = req.query;
+    const { period = 'all', from, to } = filters;
 
     const now = new Date();
 
@@ -71,13 +72,6 @@ exports.getFinancialStats = catchAsync(async (req, res, next) => {
 
     if (period === 'custom') {
 
-        if (!from || !to) {
-            return res.status(400).json({
-                status: 'fail',
-                message:
-                    'Both from and to dates are required for custom period',
-            });
-        }
 
         startDate = new Date(`${from}T00:00:00`);
 
@@ -895,78 +889,75 @@ exports.getFinancialStats = catchAsync(async (req, res, next) => {
             ) * 100
             : 0;
 
-    res.status(200).json({
-        status: 'success',
-        data: {
-            period,
-            from: startDate,
-            to: endDate,
-            totalRevenue,
-            totalExpenses,
-            totalPackageRevenue:
-                totalRevenue -
-                totalAddOnRevenue,
+    return {
+        period,
+        from: startDate,
+        to: endDate,
+        totalRevenue,
+        totalExpenses,
+        totalPackageRevenue:
+            totalRevenue -
             totalAddOnRevenue,
-            totalPackageCosts,
-            totalAddOnCosts,
-            totalWorkerCommissions,
-            totalCafeCommissions,
-            totalOrderCosts,
-            netProfit,
-            profitMargin,
-            paidOrders:
-                paidOrdersCount,
-            completedOrders:
-                completedOrdersCount,
-            averageOrderValue,
-            pendingPayments:
-                pendingPaymentsCount,
-            todayRevenue,
-            revenueByPaymentMethod:
-                Object.entries(
-                    revenueByPaymentMethod
-                ).map(
-                    ([method, data]) => ({
-                        method,
-                        ...data,
-                    })
-                ),
-            revenueByPackage:
-                Object.entries(
-                    revenueByPackage
-                ).map(
-                    ([packageName, data]) => ({
-                        packageName,
-                        ...data,
-                    })
-                ),
-            revenueByAddOn:
-                Object.entries(
-                    revenueByAddOn
-                ).map(
-                    ([addOnName, data]) => ({
-                        addOnName,
-                        ...data,
-                    })
-                ),
-            revenueByDay:
-                formattedRevenueByDay,
-            profitByDay,
-            expensesByCategory:
-                Object.entries(
-                    expensesByCategory
-                ).map(
-                    ([category, data]) => ({
-                        category,
-                        amount:
-                            data.amount,
-                        count:
-                            data.count,
-                    })
-                ),
-            expensesByDay,
-            upsellRate,
-            ordersWithAddOns,
-        },
-    });
-});
+        totalAddOnRevenue,
+        totalPackageCosts,
+        totalAddOnCosts,
+        totalWorkerCommissions,
+        totalCafeCommissions,
+        totalOrderCosts,
+        netProfit,
+        profitMargin,
+        paidOrders:
+            paidOrdersCount,
+        completedOrders:
+            completedOrdersCount,
+        averageOrderValue,
+        pendingPayments:
+            pendingPaymentsCount,
+        todayRevenue,
+        revenueByPaymentMethod:
+            Object.entries(
+                revenueByPaymentMethod
+            ).map(
+                ([method, data]) => ({
+                    method,
+                    ...data,
+                })
+            ),
+        revenueByPackage:
+            Object.entries(
+                revenueByPackage
+            ).map(
+                ([packageName, data]) => ({
+                    packageName,
+                    ...data,
+                })
+            ),
+        revenueByAddOn:
+            Object.entries(
+                revenueByAddOn
+            ).map(
+                ([addOnName, data]) => ({
+                    addOnName,
+                    ...data,
+                })
+            ),
+        revenueByDay:
+            formattedRevenueByDay,
+        profitByDay,
+        expensesByCategory:
+            Object.entries(
+                expensesByCategory
+            ).map(
+                ([category, data]) => ({
+                    category,
+                    amount:
+                        data.amount,
+                    count:
+                        data.count,
+                })
+            ),
+        expensesByDay,
+        upsellRate,
+        ordersWithAddOns,
+    };
+};

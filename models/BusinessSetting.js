@@ -96,6 +96,9 @@ const businessSettingSchema = new mongoose.Schema(
     }
 );
 
+require('../utils/branchScope').scoped(businessSettingSchema);
+businessSettingSchema.index({ branchId: 1 }, { unique: true, partialFilterExpression: { branchId: { $type: 'objectId' } } });
+
 const BusinessSetting = mongoose.model(
     'BusinessSetting',
     businessSettingSchema

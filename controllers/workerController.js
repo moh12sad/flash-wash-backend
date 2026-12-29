@@ -1,3 +1,4 @@
+const { insert } = require('../utils/branchScope');
 const jwt = require('jsonwebtoken');
 const { lookupPhone } = require('../utils/workerPhone');
 const Worker = require('../models/Worker');
@@ -23,7 +24,7 @@ exports.createWorker = catchAsync(async (req, res, next) => {
         );
     }
 
-    const worker = await Worker.create({
+    const worker = await insert(Worker, {
         name,
         phone: await lookupPhone(phone),
         password,

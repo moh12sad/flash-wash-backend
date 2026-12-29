@@ -47,6 +47,9 @@ const expenseSchema = new mongoose.Schema(
 
 expenseSchema.index({ occurrence: 1 }, { unique: true, sparse: true });
 
+require('../utils/branchScope').scoped(expenseSchema);
+expenseSchema.index({ branchId: 1, date: 1 });
+
 const Expense = mongoose.model('Expense', expenseSchema);
 
 module.exports = Expense;

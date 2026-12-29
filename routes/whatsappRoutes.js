@@ -30,8 +30,9 @@ router.post('/webhook', express.raw({ type: 'application/json', inflate: false, 
     res.sendStatus(200);
 });
 
-router.use(protect, restrictTo('admin', 'operational_manager'), express.json());
+router.use(protect, restrictTo('admin', 'operational_manager'), require('../middleware/branchContext'), express.json());
 router.use((req, res, next) => {
+    req.inbox = req.get('X-Inbox') === 'unassigned' ? null : req.branchId;
     res.set('Cache-Control', 'no-store');
     next();
 });
@@ -42,19 +43,19 @@ router.get('/conversations', async (req, res) => {
     const digits = term.replace(/\D/g, '').replace(/^0(?=1)/, '20');
     const filter = term ? { $or: [{ name: new RegExp(escaped, 'i') },
         ...(digits ? [{ phone: new RegExp(digits) }] : [])] } : {};
-    res.json(await Conversation.find(filter).sort({ lastAt: -1, _id: -1 })
+    res.json(await Conversation.find({ ...filter, branchId: req.inbox }).sort({ lastAt: -1, _id: -1 })
         .skip((page(req.query.page) - 1) * 30).limit(30).lean());
 });
 
 router.use('/conversations/:id', async (req, res, next) => {
     if (!mongoose.isObjectIdOrHexString(req.params.id)) return res.sendStatus(404);
-    req.chat = await Conversation.findById(req.params.id);
+    req.chat = await Conversation.findOne({ _id: req.params.id, branchId: req.inbox });
     if (!req.chat) return res.sendStatus(404);
     next();
 });
 const path = '/conversations/:id';
 router.get(path + '/messages', async (req, res) => {
-    const messages = await Message.find({ phone: req.chat.phone }).sort({ at: -1, _id: -1 })
+    const messages = await Message.find({ phone: req.chat.phone, branchId: req.inbox }).sort({ at: -1, _id: -1 })
         .skip((page(req.query.page) - 1) * 50).limit(50 * Math.min(20, page(req.query.pages))).lean();
     res.json({ chat: req.chat, messages: messages.reverse() });
 });
@@ -62,12 +63,20 @@ router.post(path + '/read', async (req, res) => {
     if (!Number.isInteger(req.body?.unread) || typeof req.body.lastIncoming !== 'string' ||
         !Number.isFinite(Date.parse(req.body.lastIncoming))) return res.sendStatus(400);
     // Only clear the snapshot the operator actually loaded.
-    await Conversation.updateOne({ _id: req.chat._id, unread: req.body?.unread,
+    await Conversation.updateOne({ _id: req.chat._id, branchId: req.inbox, unread: req.body?.unread,
         lastIncoming: req.body?.lastIncoming }, { unread: 0 });
     res.sendStatus(204);
 });
 
+router.post(path + '/assign', async (req, res) => {
+    if (req.inbox || !mongoose.isObjectIdOrHexString(req.body?.branchId)) return res.sendStatus(400);
+    const moved = await require('../services/whatsappInbox').assign(
+        req.chat._id, new mongoose.Types.ObjectId(req.body.branchId), req.user.id);
+    res.sendStatus(moved ? 204 : 409);
+});
+
 router.post(path + '/messages', async (req, res) => {
+    if (!req.inbox) return res.sendStatus(409);
     const { text, clientId } = req.body || {};
     if (typeof text !== 'string' || !text.trim() || text.length > 4096 ||
         typeof clientId !== 'string' || !/^[a-z0-9-]{16,64}$/i.test(clientId)) return res.sendStatus(400);
@@ -81,7 +90,7 @@ router.post(path + '/messages', async (req, res) => {
         if (error.code === 11000) return res.sendStatus(422);
         throw error;
     }
-    const fields = { phone, clientId, text: text.trim(), direction: 'out', type: 'text',
+    const fields = { branchId: req.inbox, phone, clientId, text: text.trim(), direction: 'out', type: 'text',
         at: new Date(), staff: req.user.id, role: req.user.role };
     let metaId;
     try {
@@ -103,6 +112,6 @@ router.post(path + '/messages', async (req, res) => {
 
 router.use((err, req, res, next) => {
     const code = err.name === 'JsonWebTokenError' || err.name === 'TokenExpiredError' ? 401 : err.statusCode;
-    res.sendStatus([400, 401, 403, 413, 415].includes(code) ? code : 500);
+    res.sendStatus([400, 401, 403, 404, 409, 413, 415].includes(code) ? code : 500);
 });
 module.exports = router;

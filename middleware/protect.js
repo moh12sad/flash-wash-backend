@@ -32,5 +32,8 @@ exports.protect = catchAsync(async (req, res, next) => {
         sessionVersion: decoded.sessionVersion ?? 0,
     };
 
+    if (req.resolveBranch && !req.branchAuthorized) {
+        return require('./branchContext')(req, res, next);
+    }
     next();
 });

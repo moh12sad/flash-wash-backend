@@ -19,6 +19,9 @@ const paymentSettingSchema = new mongoose.Schema(
     }
 );
 
+require('../utils/branchScope').scoped(paymentSettingSchema);
+paymentSettingSchema.index({ branchId: 1 }, { unique: true, partialFilterExpression: { branchId: { $type: 'objectId' } } });
+
 const PaymentSetting = mongoose.model(
     'PaymentSetting',
     paymentSettingSchema

@@ -1,3 +1,4 @@
+const { insert } = require('../utils/branchScope');
 const { checkoutIdentity, replayOrder } = require('../utils/checkout');
 const WashOrder = require('../models/WashOrder');
 const Attendance = require('../models/Attendance');
@@ -107,6 +108,8 @@ exports.createWashOrder = catchAsync(async (req, res, next) => {
         helper: helperId,
     } = req.body;
 
+    const customerKey = require('../utils/customerPhone').normalize(phone);
+    if (!customerKey) throw new appError('Enter a valid phone number', 400);
     const identity = checkoutIdentity(req.body);
     const cancellationToken = identity?.cancellationToken ?? randomBytes(32).toString('hex');
     const respond = (newOrder, status) => res.set('Cache-Control', 'no-store').status(status).json({
@@ -117,6 +120,9 @@ exports.createWashOrder = catchAsync(async (req, res, next) => {
         if (previous) return respond(previous, 200);
     }
 
+    if (req.branch?.isActive === false) {
+        return res.status(409).json({ code: 'BRANCH_CLOSED', message: 'هذا الفرع لا يستقبل طلبات جديدة حالياً' });
+    }
     const basePackage = await Package.findOne({ _id: packageId, type: 'base', isActive: true, });
 
     if (!basePackage) {
@@ -185,6 +191,7 @@ exports.createWashOrder = catchAsync(async (req, res, next) => {
     }
 
     const fields = {
+        customerKey,
         checkoutHash: identity?.checkoutHash,
         checkoutProof: identity?.checkoutProof,
         cancellationTokenHash: hashCancellationToken(cancellationToken),
@@ -213,11 +220,14 @@ exports.createWashOrder = catchAsync(async (req, res, next) => {
         totalPrice,
     };
     try {
-        return respond(await WashOrder.create(fields), 201);
+        return respond(await insert(WashOrder, fields), 201);
     } catch (error) {
         if (identity && error.code === 11000) {
             const winner = await replayOrder(WashOrder, identity);
             if (winner) return respond(winner, 200);
+        }
+        if (error.code === 11000 && error.keyPattern?.customerKey) {
+            return res.status(409).json({ code: 'ACTIVE_ORDER', message: 'يوجد طلب جاري لهذا الرقم. يرجى إنهاؤه أولاً.' });
         }
         throw error;
     }
